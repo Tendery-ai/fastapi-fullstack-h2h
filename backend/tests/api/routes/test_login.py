@@ -2,13 +2,12 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import jwt
-
 from fastapi.testclient import TestClient
 from pwdlib.hashers.bcrypt import BcryptHasher
 from sqlmodel import Session
 
-from app.core.config import settings
 from app.core import security
+from app.core.config import settings
 from app.core.security import get_password_hash, verify_password
 from app.crud import create_user
 from app.models import User, UserCreate
