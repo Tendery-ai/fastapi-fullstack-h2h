@@ -33,6 +33,8 @@ def get_current_user(session: SessionDep, token: TokenDep) -> User:
             token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
         )
         token_data = TokenPayload(**payload)
+        if token_data.typ != security.TOKEN_TYPE_ACCESS:
+            raise InvalidTokenError("Wrong token type")
     except InvalidTokenError, ValidationError:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
