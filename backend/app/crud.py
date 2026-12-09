@@ -31,8 +31,13 @@ def update_user(*, session: Session, db_user: User, user_in: UserUpdate) -> Any:
     return db_user
 
 
-def get_user_by_email(*, session: Session, email: str) -> User | None:
+def get_user_by_email(
+    *, session: Session, email: str, for_update: bool = False
+) -> User | None:
     statement = select(User).where(User.email == email)
+    if for_update:
+        # Row lock until commit, so two requests can't both pass a one-time check
+        statement = statement.with_for_update()
     session_user = session.exec(statement).first()
     return session_user
 

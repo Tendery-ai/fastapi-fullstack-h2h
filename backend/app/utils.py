@@ -1,3 +1,4 @@
+import hmac
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -11,6 +12,7 @@ from jwt.exceptions import InvalidTokenError
 
 from app.core import security
 from app.core.config import settings
+from app.models import User
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -101,24 +103,56 @@ def generate_new_account_email(
     return EmailData(html_content=html_content, subject=subject)
 
 
-def generate_password_reset_token(email: str) -> str:
+@dataclass(frozen=True)
+class PasswordResetClaims:
+    email: str
+    password_fingerprint: str
+
+    def is_current_for(self, user: User) -> bool:
+        """False once the user's password has changed since the token was issued."""
+        return user.email == self.email and hmac.compare_digest(
+            self.password_fingerprint,
+            security.password_fingerprint(user.hashed_password),
+        )
+
+
+def generate_password_reset_token(user: User) -> str:
     delta = timedelta(hours=settings.EMAIL_RESET_TOKEN_EXPIRE_HOURS)
     now = datetime.now(UTC)
     expires = now + delta
-    exp = expires.timestamp()
     encoded_jwt = jwt.encode(
-        {"exp": exp, "nbf": now, "sub": email},
-        settings.SECRET_KEY,
+        {
+            "exp": expires,
+            "nbf": now,
+            "iat": now,
+            "sub": user.email,
+            "type": security.PASSWORD_RESET_TOKEN_TYPE,
+            "pwd": security.password_fingerprint(user.hashed_password),
+        },
+        security.password_reset_signing_key(),
         algorithm=security.ALGORITHM,
     )
     return encoded_jwt
 
 
-def verify_password_reset_token(token: str) -> str | None:
+def verify_password_reset_token(token: str) -> PasswordResetClaims | None:
+    """Signature, expiry and type checks only.
+
+    Callers must also check `claims.is_current_for(user)` against the stored user,
+    which is what makes a reset link single-use.
+    """
     try:
         decoded_token = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
+            token,
+            security.password_reset_signing_key(),
+            algorithms=[security.ALGORITHM],
+            options={"require": ["exp", "nbf", "sub", "type", "pwd"]},
         )
-        return str(decoded_token["sub"])
     except InvalidTokenError:
         return None
+    if decoded_token["type"] != security.PASSWORD_RESET_TOKEN_TYPE:
+        return None
+    return PasswordResetClaims(
+        email=str(decoded_token["sub"]),
+        password_fingerprint=str(decoded_token["pwd"]),
+    )
