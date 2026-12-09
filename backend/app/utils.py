@@ -1,11 +1,11 @@
+import hmac
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import emails
-import jwt
 from jinja2 import Template
 from jwt.exceptions import InvalidTokenError
 
@@ -101,24 +101,29 @@ def generate_new_account_email(
     return EmailData(html_content=html_content, subject=subject)
 
 
-def generate_password_reset_token(email: str) -> str:
-    delta = timedelta(hours=settings.EMAIL_RESET_TOKEN_EXPIRE_HOURS)
-    now = datetime.now(UTC)
-    expires = now + delta
-    exp = expires.timestamp()
-    encoded_jwt = jwt.encode(
-        {"exp": exp, "nbf": now, "sub": email},
-        settings.SECRET_KEY,
-        algorithm=security.ALGORITHM,
+def generate_password_reset_token(email: str, hashed_password: str) -> str:
+    return security.create_password_reset_token(
+        email=email,
+        hashed_password=hashed_password,
+        expires_delta=timedelta(hours=settings.EMAIL_RESET_TOKEN_EXPIRE_HOURS),
     )
-    return encoded_jwt
 
 
-def verify_password_reset_token(token: str) -> str | None:
+def verify_password_reset_token(token: str, hashed_password: str) -> bool:
+    """Check signature, type and expiry, and that the token was issued for the
+    user's current password (so it is invalidated by any password change)."""
     try:
-        decoded_token = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
-        )
-        return str(decoded_token["sub"])
+        _, fingerprint = security.decode_password_reset_token(token)
+    except InvalidTokenError:
+        return False
+    return hmac.compare_digest(
+        fingerprint, security.password_fingerprint(hashed_password)
+    )
+
+
+def get_password_reset_token_email(token: str) -> str | None:
+    try:
+        email, _ = security.decode_password_reset_token(token)
     except InvalidTokenError:
         return None
+    return email
