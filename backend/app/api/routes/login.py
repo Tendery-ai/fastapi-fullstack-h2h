@@ -1,3 +1,4 @@
+import hmac
 from datetime import timedelta
 from typing import Annotated, Any
 
@@ -60,7 +61,9 @@ def recover_password(email: str, session: SessionDep) -> Message:
     # Always return the same response to prevent email enumeration attacks
     # Only send email if user actually exists
     if user:
-        password_reset_token = generate_password_reset_token(email=email)
+        password_reset_token = generate_password_reset_token(
+            email=email, hashed_password=user.hashed_password
+        )
         email_data = generate_reset_password_email(
             email_to=user.email, email=email, token=password_reset_token
         )
@@ -79,14 +82,22 @@ def reset_password(session: SessionDep, body: NewPassword) -> Message:
     """
     Reset password
     """
-    email = verify_password_reset_token(token=body.token)
-    if not email:
+    token_data = verify_password_reset_token(token=body.token)
+    if not token_data:
         raise HTTPException(status_code=400, detail="Invalid token")
+    email, fingerprint = token_data
     user = crud.get_user_by_email(session=session, email=email)
     if not user:
         # Don't reveal that the user doesn't exist - use same error as invalid token
         raise HTTPException(status_code=400, detail="Invalid token")
-    elif not user.is_active:
+    # Single use: the token is bound to the password hash it was issued for, so
+    # any password change (including this reset) voids it. A bcrypt -> argon2
+    # upgrade on login also rewrites the hash; the user just requests a new link.
+    if not hmac.compare_digest(
+        fingerprint, security.password_hash_fingerprint(user.hashed_password)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid token")
+    if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
     user_in_update = UserUpdate(password=body.new_password)
     crud.update_user(
@@ -113,7 +124,9 @@ def recover_password_html_content(email: str, session: SessionDep) -> Any:
             status_code=404,
             detail="The user with this username does not exist in the system.",
         )
-    password_reset_token = generate_password_reset_token(email=email)
+    password_reset_token = generate_password_reset_token(
+        email=email, hashed_password=user.hashed_password
+    )
     email_data = generate_reset_password_email(
         email_to=user.email, email=email, token=password_reset_token
     )

@@ -1,13 +1,21 @@
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
+import jwt
 from fastapi.testclient import TestClient
 from pwdlib.hashers.bcrypt import BcryptHasher
 from sqlmodel import Session
 
+from app import crud
+from app.core import security
 from app.core.config import settings
-from app.core.security import get_password_hash, verify_password
+from app.core.security import (
+    create_access_token,
+    get_password_hash,
+    verify_password,
+)
 from app.crud import create_user
-from app.models import User, UserCreate
+from app.models import User, UserCreate, UserUpdate
 from app.utils import generate_password_reset_token
 from tests.utils.user import user_authentication_headers
 from tests.utils.utils import random_email, random_lower_string
@@ -92,7 +100,9 @@ def test_reset_password(client: TestClient, db: Session) -> None:
         is_superuser=False,
     )
     user = create_user(session=db, user_create=user_create)
-    token = generate_password_reset_token(email=email)
+    token = generate_password_reset_token(
+        email=email, hashed_password=user.hashed_password
+    )
     headers = user_authentication_headers(client=client, email=email, password=password)
     data = {"new_password": new_password, "token": token}
 
@@ -124,6 +134,181 @@ def test_reset_password_invalid_token(
     assert "detail" in response
     assert r.status_code == 400
     assert response["detail"] == "Invalid token"
+
+
+def _create_user(db: Session) -> tuple[User, str]:
+    password = random_lower_string()
+    user = create_user(
+        session=db,
+        user_create=UserCreate(email=random_email(), password=password),
+    )
+    return user, password
+
+
+def _reset(client: TestClient, token: str, new_password: str = "newpassword123") -> int:
+    r = client.post(
+        f"{settings.API_V1_STR}/reset-password/",
+        json={"new_password": new_password, "token": token},
+    )
+    if r.status_code == 400:
+        assert r.json()["detail"] == "Invalid token"
+    status_code: int = r.status_code
+    return status_code
+
+
+def _custom_reset_token(key: str | bytes, **claims: object) -> str:
+    now = datetime.now(UTC)
+    payload: dict[str, object] = {
+        "exp": now + timedelta(hours=1),
+        "nbf": now - timedelta(seconds=5),
+    }
+    payload.update(claims)
+    return jwt.encode(payload, key, algorithm=security.ALGORITHM)
+
+
+def test_reset_password_token_is_single_use(client: TestClient, db: Session) -> None:
+    user, _ = _create_user(db)
+    token = generate_password_reset_token(
+        email=user.email, hashed_password=user.hashed_password
+    )
+
+    assert _reset(client, token) == 200
+    assert _reset(client, token, "anotherpassword123") == 400
+
+    db.refresh(user)
+    verified, _ = verify_password("newpassword123", user.hashed_password)
+    assert verified
+
+
+def test_reset_password_token_voided_after_login_with_new_password(
+    client: TestClient, db: Session
+) -> None:
+    user, _ = _create_user(db)
+    token = generate_password_reset_token(
+        email=user.email, hashed_password=user.hashed_password
+    )
+    assert _reset(client, token) == 200
+    r = client.post(
+        f"{settings.API_V1_STR}/login/access-token",
+        data={"username": user.email, "password": "newpassword123"},
+    )
+    assert r.status_code == 200
+    assert _reset(client, token, "anotherpassword123") == 400
+
+
+def test_reset_password_token_voided_by_password_change(
+    client: TestClient, db: Session
+) -> None:
+    user, _ = _create_user(db)
+    token = generate_password_reset_token(
+        email=user.email, hashed_password=user.hashed_password
+    )
+    crud.update_user(
+        session=db, db_user=user, user_in=UserUpdate(password="changedpassword123")
+    )
+
+    assert _reset(client, token) == 400
+    db.refresh(user)
+    verified, _ = verify_password("changedpassword123", user.hashed_password)
+    assert verified
+
+
+def test_reset_password_token_voided_by_bcrypt_upgrade(
+    client: TestClient, db: Session
+) -> None:
+    password = random_lower_string()
+    user = User(
+        email=random_email(),
+        hashed_password=BcryptHasher().hash(password),
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    token = generate_password_reset_token(
+        email=user.email, hashed_password=user.hashed_password
+    )
+    # Logging in rewrites the legacy hash, which voids the token (fail-safe)
+    r = client.post(
+        f"{settings.API_V1_STR}/login/access-token",
+        data={"username": user.email, "password": password},
+    )
+    assert r.status_code == 200
+    assert _reset(client, token) == 400
+
+
+def test_reset_password_rejects_access_token(client: TestClient, db: Session) -> None:
+    user, _ = _create_user(db)
+    access_token = create_access_token(user.id, expires_delta=timedelta(minutes=5))
+    assert _reset(client, access_token) == 400
+
+
+def test_reset_password_rejects_token_signed_with_secret_key(
+    client: TestClient, db: Session
+) -> None:
+    user, _ = _create_user(db)
+    token = _custom_reset_token(
+        settings.SECRET_KEY,
+        sub=user.email,
+        type=security.PASSWORD_RESET_TOKEN_TYPE,
+        fp=security.password_hash_fingerprint(user.hashed_password),
+    )
+    assert _reset(client, token) == 400
+
+
+def test_reset_password_rejects_wrong_type_or_missing_claims(
+    client: TestClient, db: Session
+) -> None:
+    user, _ = _create_user(db)
+    key = security.get_password_reset_signing_key()
+    fp = security.password_hash_fingerprint(user.hashed_password)
+    valid = {"sub": user.email, "type": "password_reset", "fp": fp}
+
+    assert (
+        _reset(client, _custom_reset_token(key, **{**valid, "type": "access"})) == 400
+    )
+    for claim in ("type", "fp", "sub"):
+        claims = {k: v for k, v in valid.items() if k != claim}
+        assert _reset(client, _custom_reset_token(key, **claims)) == 400
+    assert _reset(client, _custom_reset_token(key, **{**valid, "fp": 1})) == 400
+    # Sanity: the same crafted token with all claims is accepted
+    assert _reset(client, _custom_reset_token(key, **valid)) == 200
+
+
+def test_reset_token_cannot_be_used_as_login_token(
+    client: TestClient, db: Session
+) -> None:
+    user, _ = _create_user(db)
+    token = generate_password_reset_token(
+        email=user.email, hashed_password=user.hashed_password
+    )
+    r = client.post(
+        f"{settings.API_V1_STR}/login/test-token",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 403
+
+
+def test_reset_type_claim_alone_blocks_login_use(
+    client: TestClient, db: Session
+) -> None:
+    """Signed with SECRET_KEY and subject = user id: only the type check stops it."""
+    user, _ = _create_user(db)
+    token = _custom_reset_token(
+        settings.SECRET_KEY, sub=str(user.id), type=security.PASSWORD_RESET_TOKEN_TYPE
+    )
+    r = client.post(
+        f"{settings.API_V1_STR}/login/test-token",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 403
+    # Control: the same token without the type claim is accepted (legacy tokens)
+    legacy = _custom_reset_token(settings.SECRET_KEY, sub=str(user.id))
+    r = client.post(
+        f"{settings.API_V1_STR}/login/test-token",
+        headers={"Authorization": f"Bearer {legacy}"},
+    )
+    assert r.status_code == 200
 
 
 def test_login_with_bcrypt_password_upgrades_to_argon2(
