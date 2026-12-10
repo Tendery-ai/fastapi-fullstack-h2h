@@ -79,6 +79,47 @@ def test_read_items(
     assert len(content["data"]) >= 2
 
 
+def test_read_items_search(
+    client: TestClient, normal_user_token_headers: dict[str, str]
+) -> None:
+    for title, description in [
+        ("Zebra Crossing", "plain"),
+        ("Other", "has a ZEBRA inside"),
+        ("Unrelated", "nothing"),
+        ("100% real", "x"),
+    ]:
+        r = client.post(
+            f"{settings.API_V1_STR}/items/",
+            headers=normal_user_token_headers,
+            json={"title": title, "description": description},
+        )
+        assert r.status_code == 200
+
+    response = client.get(
+        f"{settings.API_V1_STR}/items/",
+        headers=normal_user_token_headers,
+        params={"q": "zebra"},
+    )
+    assert response.status_code == 200
+    content = response.json()
+    assert content["count"] == 2
+    assert len(content["data"]) == 2
+
+    response = client.get(
+        f"{settings.API_V1_STR}/items/",
+        headers=normal_user_token_headers,
+        params={"q": "%"},
+    )
+    assert response.json()["count"] == 1
+
+    response = client.get(
+        f"{settings.API_V1_STR}/items/",
+        headers=normal_user_token_headers,
+        params={"q": "no-such-term"},
+    )
+    assert response.json() == {"data": [], "count": 0}
+
+
 def test_update_item(
     client: TestClient, superuser_token_headers: dict[str, str], db: Session
 ) -> None:
