@@ -9,9 +9,13 @@ export class ItemsService {
     /**
      * Read Items
      * Retrieve items.
+     *
+     * If `q` is given, only items whose title or description contain it
+     * (case-insensitive) are returned, and `count` is the number of matches.
      * @param data The data for the request.
      * @param data.skip
      * @param data.limit
+     * @param data.q
      * @returns ItemsPublic Successful Response
      * @throws ApiError
      */
@@ -21,7 +25,8 @@ export class ItemsService {
             url: '/api/v1/items/',
             query: {
                 skip: data.skip,
-                limit: data.limit
+                limit: data.limit,
+                q: data.q
             },
             errors: {
                 422: 'Validation Error'
