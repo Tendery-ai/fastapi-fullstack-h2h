@@ -87,6 +87,11 @@ class ItemUpdate(SQLModel):
     description: str | None = Field(default=None, max_length=255)
 
 
+# Properties to receive when an admin transfers an item to another user
+class ItemTransfer(SQLModel):
+    owner_id: uuid.UUID
+
+
 # Database model, database table inferred from class name
 class Item(ItemBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
@@ -98,6 +103,11 @@ class Item(ItemBase, table=True):
         foreign_key="user.id", nullable=False, ondelete="CASCADE"
     )
     owner: User | None = Relationship(back_populates="items")
+    # Set when the item is archived; archived items are hidden from the default list
+    archived_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore
+    )
 
 
 # Properties to return via API, id is always required
@@ -105,6 +115,7 @@ class ItemPublic(ItemBase):
     id: uuid.UUID
     owner_id: uuid.UUID
     created_at: datetime | None = None
+    archived_at: datetime | None = None
 
 
 class ItemsPublic(SQLModel):

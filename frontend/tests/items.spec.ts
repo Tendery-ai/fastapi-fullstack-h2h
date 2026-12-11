@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { firstSuperuser, firstSuperuserPassword } from "./config"
 import { createUser } from "./utils/privateApi"
 import {
   randomEmail,
@@ -100,10 +101,54 @@ test.describe("Items management", () => {
       await expect(page.getByText(updatedTitle)).toBeVisible()
     })
 
-    test("Delete an item successfully", async ({ page }) => {
+    test("Active items offer archive, not delete", async ({ page }) => {
       const itemRow = page.getByRole("row").filter({ hasText: itemTitle })
       await itemRow.getByRole("button").last().click()
-      await page.getByRole("menuitem", { name: "Delete Item" }).click()
+
+      await expect(
+        page.getByRole("menuitem", { name: "Archive Item" }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole("menuitem", { name: "Delete Permanently" }),
+      ).toHaveCount(0)
+      await expect(
+        page.getByRole("menuitem", { name: "Transfer Item" }),
+      ).toHaveCount(0)
+    })
+
+    test("Archive hides an item and restore brings it back", async ({
+      page,
+    }) => {
+      const itemRow = page.getByRole("row").filter({ hasText: itemTitle })
+      await itemRow.getByRole("button").last().click()
+      await page.getByRole("menuitem", { name: "Archive Item" }).click()
+
+      await expect(page.getByText("Item archived.")).toBeVisible()
+      await expect(page.getByRole("cell", { name: itemTitle })).toHaveCount(0)
+
+      await page.getByRole("tab", { name: "Archived" }).click()
+      const archivedRow = page.getByRole("row").filter({ hasText: itemTitle })
+      await expect(archivedRow).toBeVisible()
+      await archivedRow.getByRole("button").last().click()
+      await page.getByRole("menuitem", { name: "Restore Item" }).click()
+
+      await expect(page.getByText("Item restored")).toBeVisible()
+      await expect(page.getByRole("cell", { name: itemTitle })).toHaveCount(0)
+
+      await page.getByRole("tab", { name: "Active" }).click()
+      await expect(page.getByRole("cell", { name: itemTitle })).toBeVisible()
+    })
+
+    test("Delete an archived item permanently", async ({ page }) => {
+      const itemRow = page.getByRole("row").filter({ hasText: itemTitle })
+      await itemRow.getByRole("button").last().click()
+      await page.getByRole("menuitem", { name: "Archive Item" }).click()
+      await expect(page.getByText("Item archived.")).toBeVisible()
+
+      await page.getByRole("tab", { name: "Archived" }).click()
+      const archivedRow = page.getByRole("row").filter({ hasText: itemTitle })
+      await archivedRow.getByRole("button").last().click()
+      await page.getByRole("menuitem", { name: "Delete Permanently" }).click()
 
       await page.getByRole("button", { name: "Delete" }).click()
 
@@ -128,5 +173,44 @@ test.describe("Items empty state", () => {
 
     await expect(page.getByText("You don't have any items yet")).toBeVisible()
     await expect(page.getByText("Add a new item to get started")).toBeVisible()
+  })
+})
+
+test.describe("Admin item transfer", () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  test("Superuser transfers an item to another active user", async ({
+    page,
+  }) => {
+    const targetEmail = randomEmail()
+    const targetPassword = randomPassword()
+    await createUser({ email: targetEmail, password: targetPassword })
+
+    await logInUser(page, firstSuperuser, firstSuperuserPassword)
+    await page.goto("/items")
+    const title = randomItemTitle()
+    await page.getByRole("button", { name: "Add Item" }).click()
+    await page.getByLabel("Title").fill(title)
+    await page.getByRole("button", { name: "Save" }).click()
+    await expect(page.getByText("Item created successfully")).toBeVisible()
+    await expect(page.getByRole("dialog")).not.toBeVisible()
+
+    const itemRow = page.getByRole("row").filter({ hasText: title })
+    await itemRow.getByRole("button").last().click()
+    await page.getByRole("menuitem", { name: "Transfer Item" }).click()
+    await expect(
+      page.getByText(`Current owner: ${firstSuperuser}`),
+    ).toBeVisible()
+    await page.getByLabel("New owner").click()
+    await page.getByRole("option", { name: targetEmail }).click()
+    await page.getByRole("button", { name: "Transfer", exact: true }).click()
+    await expect(page.getByText("Item transferred successfully")).toBeVisible()
+
+    // the new owner now sees the item in their own list
+    await page.context().clearCookies()
+    await page.evaluate(() => localStorage.clear())
+    await logInUser(page, targetEmail, targetPassword)
+    await page.goto("/items")
+    await expect(page.getByRole("cell", { name: title })).toBeVisible()
   })
 })
