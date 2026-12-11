@@ -138,11 +138,36 @@ export const ItemPublicSchema = {
                 }
             ],
             title: 'Created At'
+        },
+        archived_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Archived At'
         }
     },
     type: 'object',
     required: ['title', 'id', 'owner_id'],
     title: 'ItemPublic'
+} as const;
+
+export const ItemTransferSchema = {
+    properties: {
+        new_owner_id: {
+            type: 'string',
+            format: 'uuid',
+            title: 'New Owner Id'
+        }
+    },
+    type: 'object',
+    required: ['new_owner_id'],
+    title: 'ItemTransfer'
 } as const;
 
 export const ItemUpdateSchema = {

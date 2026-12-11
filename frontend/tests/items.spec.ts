@@ -112,6 +112,66 @@ test.describe("Items management", () => {
       ).toBeVisible()
       await expect(page.getByText(itemTitle)).not.toBeVisible()
     })
+
+    test("Archive hides an item and restore brings it back", async ({
+      page,
+    }) => {
+      const itemRow = page.getByRole("row").filter({ hasText: itemTitle })
+      await itemRow.getByRole("button").last().click()
+      await page.getByRole("menuitem", { name: "Archive Item" }).click()
+
+      await expect(page.getByText("Item archived successfully")).toBeVisible()
+      await expect(page.getByText(itemTitle)).not.toBeVisible()
+
+      await page.getByLabel("Show archived items").click()
+      const archivedRow = page.getByRole("row").filter({ hasText: itemTitle })
+      await expect(archivedRow.getByText("Archived")).toBeVisible()
+
+      await archivedRow.getByRole("button").last().click()
+      await page.getByRole("menuitem", { name: "Restore Item" }).click()
+
+      await expect(page.getByText("Item restored successfully")).toBeVisible()
+      await expect(
+        page
+          .getByRole("row")
+          .filter({ hasText: itemTitle })
+          .getByText("Archived"),
+      ).not.toBeVisible()
+    })
+
+    test("Normal users cannot transfer items", async ({ page }) => {
+      const itemRow = page.getByRole("row").filter({ hasText: itemTitle })
+      await itemRow.getByRole("button").last().click()
+      await expect(
+        page.getByRole("menuitem", { name: "Edit Item" }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole("menuitem", { name: "Transfer Item" }),
+      ).not.toBeVisible()
+    })
+  })
+})
+
+test.describe("Admin item transfer", () => {
+  test("Admin transfers an item to another active user", async ({ page }) => {
+    const email = randomEmail()
+    await createUser({ email, password: randomPassword() })
+    const title = randomItemTitle()
+
+    await page.goto("/items")
+    await page.getByRole("button", { name: "Add Item" }).click()
+    await page.getByLabel("Title").fill(title)
+    await page.getByRole("button", { name: "Save" }).click()
+    await expect(page.getByText("Item created successfully")).toBeVisible()
+
+    const itemRow = page.getByRole("row").filter({ hasText: title })
+    await itemRow.getByRole("button").last().click()
+    await page.getByRole("menuitem", { name: "Transfer Item" }).click()
+    await page.getByRole("combobox", { name: "New owner" }).click()
+    await page.getByRole("option", { name: new RegExp(email) }).click()
+    await page.getByRole("button", { name: "Transfer", exact: true }).click()
+
+    await expect(page.getByText("Item transferred successfully")).toBeVisible()
   })
 })
 

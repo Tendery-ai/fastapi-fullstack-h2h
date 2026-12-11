@@ -24,11 +24,16 @@ export type ItemPublic = {
     id: string;
     owner_id: string;
     created_at?: (string | null);
+    archived_at?: (string | null);
 };
 
 export type ItemsPublic = {
     data: Array<ItemPublic>;
     count: number;
+};
+
+export type ItemTransfer = {
+    new_owner_id: string;
 };
 
 export type ItemUpdate = {
@@ -114,6 +119,7 @@ export type ValidationError = {
 };
 
 export type ItemsReadItemsData = {
+    includeArchived?: boolean;
     limit?: number;
     skip?: number;
 };
@@ -144,6 +150,25 @@ export type ItemsDeleteItemData = {
 };
 
 export type ItemsDeleteItemResponse = (Message);
+
+export type ItemsArchiveItemData = {
+    id: string;
+};
+
+export type ItemsArchiveItemResponse = (ItemPublic);
+
+export type ItemsRestoreItemData = {
+    id: string;
+};
+
+export type ItemsRestoreItemResponse = (ItemPublic);
+
+export type ItemsTransferItemData = {
+    id: string;
+    requestBody: ItemTransfer;
+};
+
+export type ItemsTransferItemResponse = (ItemPublic);
 
 export type LoginLoginAccessTokenData = {
     formData: Body_login_login_access_token;

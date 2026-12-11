@@ -1,18 +1,25 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
 import { Search } from "lucide-react"
-import { Suspense } from "react"
+import { Suspense, useState } from "react"
 
 import { ItemsService } from "@/client"
 import { DataTable } from "@/components/Common/DataTable"
 import AddItem from "@/components/Items/AddItem"
 import { columns } from "@/components/Items/columns"
 import PendingItems from "@/components/Pending/PendingItems"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/ui/label"
 
-function getItemsQueryOptions() {
+function getItemsQueryOptions(includeArchived: boolean) {
   return {
-    queryFn: () => ItemsService.readItems({ skip: 0, limit: 100 }),
-    queryKey: ["items"],
+    queryFn: () =>
+      ItemsService.readItems({
+        skip: 0,
+        limit: 100,
+        includeArchived,
+      }),
+    queryKey: ["items", { includeArchived }],
   }
 }
 
@@ -27,8 +34,10 @@ export const Route = createFileRoute("/_layout/items")({
   }),
 })
 
-function ItemsTableContent() {
-  const { data: items } = useSuspenseQuery(getItemsQueryOptions())
+function ItemsTableContent({ includeArchived }: { includeArchived: boolean }) {
+  const { data: items } = useSuspenseQuery(
+    getItemsQueryOptions(includeArchived),
+  )
 
   if (items.data.length === 0) {
     return (
@@ -45,15 +54,17 @@ function ItemsTableContent() {
   return <DataTable columns={columns} data={items.data} />
 }
 
-function ItemsTable() {
+function ItemsTable({ includeArchived }: { includeArchived: boolean }) {
   return (
     <Suspense fallback={<PendingItems />}>
-      <ItemsTableContent />
+      <ItemsTableContent includeArchived={includeArchived} />
     </Suspense>
   )
 }
 
 function Items() {
+  const [includeArchived, setIncludeArchived] = useState(false)
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
@@ -63,7 +74,15 @@ function Items() {
         </div>
         <AddItem />
       </div>
-      <ItemsTable />
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id="show-archived"
+          checked={includeArchived}
+          onCheckedChange={(checked) => setIncludeArchived(checked === true)}
+        />
+        <Label htmlFor="show-archived">Show archived items</Label>
+      </div>
+      <ItemsTable includeArchived={includeArchived} />
     </div>
   )
 }

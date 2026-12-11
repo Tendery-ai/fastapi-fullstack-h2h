@@ -2,6 +2,7 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Check, Copy } from "lucide-react"
 
 import type { ItemPublic } from "@/client"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useCopyToClipboard } from "@/hooks/useCopyToClipboard"
 import { cn } from "@/lib/utils"
@@ -41,7 +42,12 @@ export const columns: ColumnDef<ItemPublic>[] = [
     accessorKey: "title",
     header: "Title",
     cell: ({ row }) => (
-      <span className="font-medium">{row.original.title}</span>
+      <span className="flex items-center gap-2 font-medium">
+        {row.original.title}
+        {row.original.archived_at && (
+          <Badge variant="secondary">Archived</Badge>
+        )}
+      </span>
     ),
   },
   {
