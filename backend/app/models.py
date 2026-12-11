@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
+import sqlalchemy as sa
 from pydantic import EmailStr
 from sqlalchemy import DateTime
 from sqlmodel import Field, Relationship, SQLModel
@@ -94,6 +95,14 @@ class Item(ItemBase, table=True):
         default_factory=get_datetime_utc,
         sa_type=DateTime(timezone=True),  # type: ignore
     )
+    is_archived: bool = Field(
+        default=False,
+        sa_column_kwargs={"server_default": sa.false()},
+    )
+    archived_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore
+    )
     owner_id: uuid.UUID = Field(
         foreign_key="user.id", nullable=False, ondelete="CASCADE"
     )
@@ -105,6 +114,13 @@ class ItemPublic(ItemBase):
     id: uuid.UUID
     owner_id: uuid.UUID
     created_at: datetime | None = None
+    is_archived: bool = False
+    archived_at: datetime | None = None
+
+
+# Properties to receive on item transfer
+class ItemTransfer(SQLModel):
+    new_owner_id: uuid.UUID
 
 
 class ItemsPublic(SQLModel):

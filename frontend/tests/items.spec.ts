@@ -112,6 +112,80 @@ test.describe("Items management", () => {
       ).toBeVisible()
       await expect(page.getByText(itemTitle)).not.toBeVisible()
     })
+
+    test("Archive hides an item, show archived reveals it, restore brings it back", async ({
+      page,
+    }) => {
+      const itemRow = page.getByRole("row").filter({ hasText: itemTitle })
+      await itemRow.getByRole("button").last().click()
+      await page.getByRole("menuitem", { name: "Archive Item" }).click()
+
+      await expect(page.getByText("Item archived successfully")).toBeVisible()
+      await expect(page.getByText(itemTitle)).not.toBeVisible()
+
+      await page.getByLabel("Show archived").click()
+      const archivedRow = page.getByRole("row").filter({ hasText: itemTitle })
+      await expect(archivedRow).toBeVisible()
+      await expect(archivedRow.getByText("Archived")).toBeVisible()
+
+      await archivedRow.getByRole("button").last().click()
+      // Archived items cannot be edited or archived again
+      await expect(
+        page.getByRole("menuitem", { name: "Edit Item" }),
+      ).not.toBeVisible()
+      await page.getByRole("menuitem", { name: "Restore Item" }).click()
+      await expect(page.getByText("Item restored successfully")).toBeVisible()
+
+      await page.getByLabel("Show archived").click()
+      await expect(page.getByText(itemTitle)).toBeVisible()
+      await expect(
+        page
+          .getByRole("row")
+          .filter({ hasText: itemTitle })
+          .getByText("Archived"),
+      ).not.toBeVisible()
+    })
+
+    test("Transfer item control is not available to regular users", async ({
+      page,
+    }) => {
+      const itemRow = page.getByRole("row").filter({ hasText: itemTitle })
+      await itemRow.getByRole("button").last().click()
+      await expect(
+        page.getByRole("menuitem", { name: "Archive Item" }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole("menuitem", { name: "Transfer Item" }),
+      ).not.toBeVisible()
+    })
+  })
+})
+
+test.describe("Items admin transfer", () => {
+  test("Superuser sees the Transfer Item action and can transfer an item", async ({
+    page,
+  }) => {
+    const newOwnerEmail = randomEmail()
+    const newOwner = await createUser({
+      email: newOwnerEmail,
+      password: randomPassword(),
+    })
+    const title = randomItemTitle()
+
+    await page.goto("/items")
+    await page.getByRole("button", { name: "Add Item" }).click()
+    await page.getByLabel("Title").fill(title)
+    await page.getByRole("button", { name: "Save" }).click()
+    await expect(page.getByText("Item created successfully")).toBeVisible()
+    await expect(page.getByRole("dialog")).not.toBeVisible()
+
+    const itemRow = page.getByRole("row").filter({ hasText: title })
+    await itemRow.getByRole("button").last().click()
+    await page.getByRole("menuitem", { name: "Transfer Item" }).click()
+    await page.getByLabel("New owner ID").fill(newOwner.id)
+    await page.getByRole("button", { name: "Transfer", exact: true }).click()
+
+    await expect(page.getByText("Item transferred successfully")).toBeVisible()
   })
 })
 

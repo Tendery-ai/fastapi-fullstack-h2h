@@ -8,8 +8,12 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import useAuth from "@/hooks/useAuth"
+import ArchiveItem from "../Items/ArchiveItem"
 import DeleteItem from "../Items/DeleteItem"
 import EditItem from "../Items/EditItem"
+import RestoreItem from "../Items/RestoreItem"
+import TransferItem from "../Items/TransferItem"
 
 interface ItemActionsMenuProps {
   item: ItemPublic
@@ -17,6 +21,8 @@ interface ItemActionsMenuProps {
 
 export const ItemActionsMenu = ({ item }: ItemActionsMenuProps) => {
   const [open, setOpen] = useState(false)
+  const { user } = useAuth()
+  const close = () => setOpen(false)
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -26,8 +32,16 @@ export const ItemActionsMenu = ({ item }: ItemActionsMenuProps) => {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <EditItem item={item} onSuccess={() => setOpen(false)} />
-        <DeleteItem id={item.id} onSuccess={() => setOpen(false)} />
+        {item.is_archived ? (
+          <RestoreItem id={item.id} onSuccess={close} />
+        ) : (
+          <>
+            <EditItem item={item} onSuccess={close} />
+            <ArchiveItem id={item.id} onSuccess={close} />
+          </>
+        )}
+        {user?.is_superuser && <TransferItem item={item} onSuccess={close} />}
+        <DeleteItem id={item.id} onSuccess={close} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
